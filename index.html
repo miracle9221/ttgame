@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Крестики-нолики в квадрате</title>
+    <!-- Подключение Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Подключение современного шрифта Inter и Montserrat -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        /* Базовые настройки и кастомные эффекты для игры */
+        body {
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(circle at top left, #0f172a, #090d16 60%, #05070c 100%);
+            color: #f8fafc;
+            min-height: 100vh;
+            overflow-x: hidden;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Эффект матового стекла (Glassmorphism) */
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.45);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+        }
+
+        /* Подсветка активного большого квадрата */
+        .macro-active-x {
+            box-shadow: 0 0 25px rgba(56, 189, 248, 0.35), inset 0 0 15px rgba(56, 189, 248, 0.15);
+            border-color: rgba(56, 189, 248, 0.7) !important;
+            background: rgba(56, 189, 248, 0.06);
+        }
+
+        .macro-active-o {
+            box-shadow: 0 0 25px rgba(244, 63, 94, 0.35), inset 0 0 15px rgba(244, 63, 94, 0.15);
+            border-color: rgba(244, 63, 94, 0.7) !important;
+            background: rgba(244, 63, 94, 0.06);
+        }
+
+        /* Анимация появления знака */
+        @keyframes popIn {
+            0% {
+                transform: scale(0.3) rotate(-15deg);
+                opacity: 0;
+            }
+            70% {
+                transform: scale(1.12) rotate(3deg);
+                opacity: 1;
+            }
+            100% {
+                transform: scale(1) rotate(0deg);
+                opacity: 1;
+            }
+        }
+
+        .symbol-animate {
+            animation: popIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+
+        /* Анимация захвата большого квадрата */
+        @keyframes macroCapture {
+            0% {
+                transform: scale(0.8);
+                opacity: 0;
+            }
+            100% {
+                transform: scale(1);
+                opacity: 1;
+            }
+        }
+
+        .macro-overlay-animate {
+            animation: macroCapture 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        /* Неоновое свечение для X и O */
+        .glow-x {
+            filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.75));
+        }
+
+        .glow-o {
+            filter: drop-shadow(0 0 8px rgba(244, 63, 94, 0.75));
+        }
+
+        /* Плавные кнопки */
+        .btn-game {
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .btn-game:active {
+            transform: scale(0.96);
+        }
+
+        /* Гарантия квадратного соотношения сторон для доски */
+        .board-aspect {
+            aspect-ratio: 1 / 1;
+            width: 100%;
+            max-width: 540px;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-between p-3 sm:p-6">
+
+    <!-- Верхняя панель: Заголовок и кнопки управления -->
+    <header class="w-full max-w-2xl flex flex-col sm:flex-row items-center justify-between gap-3 mb-4">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-400 to-rose-500 p-[2px] shadow-lg">
+                <div class="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center font-extrabold text-lg tracking-tighter">
+                    <span class="text-sky-400">X</span><span class="text-rose-500">O</span>
+                </div>
+            </div>
+            <div>
+                <h1 class="text-lg sm:text-xl font-extrabold tracking-tight bg-gradient-to-r from-white via-slate-200 to-slate-400 bg-clip-text text-transparent">
+                    Крестики-нолики²
+                </h1>
+                <p class="text-xs text-slate-400">Тактическая битва 9×9</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <!-- Переключатель режима: 2 игрока / Против бота -->
+            <button id="mode-btn" onclick="toggleGameMode()" class="btn-game glass-panel px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-200 hover:bg-slate-800/70 flex items-center gap-2 border border-slate-700/60">
+                <span id="mode-icon">👥</span>
+                <span id="mode-text">2 Игрока</span>
+            </button>
+
+            <!-- Кнопка правил -->
+            <button onclick="toggleRulesModal(true)" class="btn-game glass-panel px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold text-sky-300 hover:bg-slate-800/70 border border-sky-500/30">
+                Правила
+            </button>
+
+            <!-- Кнопка рестарта -->
+            <button onclick="resetGame()" class="btn-game bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold shadow-lg shadow-sky-500/20">
+                Заново
+            </button>
+        </div>
+    </header>
+
+    <!-- Панель статуса хода и счета -->
+    <main class="w-full max-w-2xl flex flex-col items-center my-auto">
+        <!-- Индикатор текущего игрока и подсказка -->
+        <div class="w-full max-w-[540px] glass-panel rounded-2xl p-3 sm:p-4 mb-4 flex items-center justify-between gap-2">
+            <!-- Счет X -->
+            <div id="card-x" class="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-sky-500/15 border border-sky-400/40 transition-all duration-300">
+                <span class="text-sky-400 font-black text-lg sm:text-xl glow-x">✕</span>
+                <div class="flex flex-col">
+                    <span class="text-[10px] uppercase tracking-wider text-sky-300/80 font-semibold" id="label-x">Игрок 1</span>
+                    <span class="text-sm sm:text-base font-bold text-white" id="score-x">0</span>
+                </div>
+            </div>
+
+            <!-- Центральный статус -->
+            <div class="text-center flex-1 px-1">
+                <div id="turn-indicator" class="text-sm sm:text-base font-bold text-sky-400 transition-colors">
+                    Ход крестиков (✕)
+                </div>
+                <div id="move-hint" class="text-[11px] sm:text-xs text-slate-400 mt-0.5 truncate">
+                    Выберите любую клетку на поле
+                </div>
+            </div>
+
+            <!-- Счет O -->
+            <div id="card-o" class="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-800/40 border border-transparent opacity-60 transition-all duration-300">
+                <div class="flex flex-col text-right">
+                    <span class="text-[10px] uppercase tracking-wider text-rose-300/80 font-semibold" id="label-o">Игрок 2</span>
+                    <span class="text-sm sm:text-base font-bold text-white" id="score-o">0</span>
+                </div>
+                <span class="text-rose-500 font-black text-lg sm:text-xl glow-o">◯</span>
+            </div>
+        </div>
+
+        <!-- Игровое поле 3x3 из малых полей 3x3 -->
+        <div class="board-aspect glass-panel rounded-3xl p-2.5 sm:p-4 relative">
+            <div id="macro-board" class="w-full h-full grid grid-cols-3 grid-rows-3 gap-2 sm:gap-3">
+                <!-- Генерируется через JavaScript -->
+            </div>
+
+            <!-- Оверлей окончания игры (победа / ничья) -->
+            <div id="game-over-banner" class="hidden absolute inset-0 z-20 rounded-3xl bg-slate-950/85 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center macro-overlay-animate">
+                <div id="winner-badge" class="w-20 h-20 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center text-5xl font-black mb-4 shadow-2xl">
+                    ✕
+                </div>
+                <h2 id="winner-title" class="text-2xl sm:text-3xl font-extrabold text-white mb-2">
+                    Победа крестиков!
+                </h2>
+                <p id="winner-subtitle" class="text-sm text-slate-300 mb-6 max-w-xs">
+                    Блестящая тактика! Собрана линия из трёх больших квадратов.
+                </p>
+                <button onclick="resetGame()" class="btn-game bg-gradient-to-r from-sky-500 to-rose-500 hover:opacity-95 text-white font-bold px-8 py-3.5 rounded-2xl shadow-xl text-sm sm:text-base">
+                    Сыграть ещё раз
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <!-- Нижний колонтитул с краткой подсказкой -->
+    <footer class="w-full max-w-2xl text-center mt-4 text-xs text-slate-500">
+        Подсвеченная рамка показывает большой квадрат, в который обязан сходить текущий игрок
+    </footer>
+
+    <!-- Модальное окно с правилами игры -->
+    <div id="rules-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel bg-slate-900/95 border border-slate-700/80 rounded-3xl max-w-md w-full p-6 shadow-2xl relative macro-overlay-animate">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-xl font-extrabold text-white flex items-center gap-2">
+                    <span class="text-sky-400">❖</span> Правила игры
+                </h3>
+                <button onclick="toggleRulesModal(false)" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center font-bold">
+                    ✕
+                </button>
+            </div>
+
+            <div class="space-y-3 text-sm text-slate-300 leading-relaxed">
+                <div class="p-3 rounded-2xl bg-slate-800/60 border border-slate-700/50">
+                    <p class="font-semibold text-white mb-1">1. Поле в поле (9×9)</p>
+                    <p class="text-xs text-slate-300">Большое поле 3×3 состоит из девяти маленьких полей 3×3. Чтобы победить в игре, нужно выиграть <span class="text-sky-400 font-semibold">три больших квадрата в ряд</span>.</p>
+                </div>
+
+                <div class="p-3 rounded-2xl bg-slate-800/60 border border-slate-700/50">
+                    <p class="font-semibold text-white mb-1">2. Правило перенаправления</p>
+                    <p class="text-xs text-slate-300">Позиция клетки, в которую ты сходил внутри маленького поля (например, <span class="text-amber-300 font-semibold">верхний левый угол</span>), определяет, в каком <span class="text-amber-300 font-semibold">большом квадрате</span> обязан сделать следующий ход твой соперник.</p>
+                </div>
+
+                <div class="p-3 rounded-2xl bg-slate-800/60 border border-slate-700/50">
+                    <p class="font-semibold text-white mb-1">3. Свободный ход</p>
+                    <p class="text-xs text-slate-300">Если соперник отправляет тебя в большой квадрат, который <span class="text-rose-400 font-semibold">уже захвачен или заполнен</span>, ты можешь сходить в любую свободную клетку на всём поле!</p>
+                </div>
+            </div>
+
+            <button onclick="toggleRulesModal(false)" class="btn-game w-full mt-5 bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold py-3 rounded-xl text-sm">
+                Понятно, в игру!
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * Логика игры "Крестики-нолики в квадрате" (Ultimate Tic-Tac-Toe)
+         */
+
+        // Все возможные выигрышные комбинации для поля 3x3
+        const WIN_LINES = [
+            [0, 1, 2], [3, 4, 5], [6, 7, 8], // горизонтали
+            [0, 3, 6], [1, 4, 7], [2, 5, 8], // вертикали
+            [0, 4, 8], [2, 4, 6]             // диагонали
+        ];
+
+        // Названия секторов для понятных подсказок игрокам
+        const SECTOR_NAMES = [
+            "верхний левый", "верхний центральный", "верхний правый",
+            "средний левый", "центральный", "средний правый",
+            "нижний левый", "нижний центральный", "нижний правый"
+        ];
+
+        // Состояние игры
+        let state = {
+            boards: Array(9).fill(null).map(() => Array(9).fill(null)), // 9 малых полей по 9 клеток
+            macroWinners: Array(9).fill(null), // 'X', 'O', 'D' (ничья) или null
+            currentPlayer: 'X',
+            activeMacro: null, // Индекс обязательного большого квадрата (0-8) или null (любой)
+            gameOver: false,
+            winner: null,
+            vsBot: false,
+            botThinking: false,
+            scores: { X: 0, O: 0 }
+        };
+
+        // SVG иконки для крестика и нолика (малые и большие)
+        const SVG_X_SMALL = `
+            <svg class="w-4/6 h-4/6 text-sky-400 glow-x symbol-animate" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>`;
+
+        const SVG_O_SMALL = `
+            <svg class="w-4/6 h-4/6 text-rose-500 glow-o symbol-animate" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2">
+                <circle cx="12" cy="12" r="7.5"></circle>
+            </svg>`;
+
+        const SVG_X_LARGE = `
+            <svg class="w-3/5 h-3/5 text-sky-400 glow-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>`;
+
+        const SVG_O_LARGE = `
+            <svg class="w-3/5 h-3/5 text-rose-500 glow-o" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8">
+                <circle cx="12" cy="12" r="7.5"></circle>
+            </svg>`;
+
+        /**
+         * Проверка победы на одном поле из 9 элементов
+         */
+        function checkWinner(cells) {
+            for (const [a, b, c] of WIN_LINES) {
+                if (cells[a] && cells[a] !== 'D' && cells[a] === cells[b] && cells[a] === cells[c]) {
+                    return cells[a];
+                }
+            }
+            // Если все клетки заняты, но победителя нет — ничья ('D')
+            if (cells.every(cell => cell !== null)) {
+                return 'D';
+            }
+            return null;
+        }
+
+        /**
+         * Первичная отрисовка сетки в DOM
+         */
+        function initBoardDOM() {
+            const macroBoardEl = document.getElementById('macro-board');
+            macroBoardEl.innerHTML = '';
+
+            for (let m = 0; m < 9; m++) {
+                const macroCell = document.createElement('div');
+                macroCell.id = `macro-${m}`;
+                macroCell.className = 'relative rounded-2xl bg-slate-900/75 border-2 border-slate-700/60 p-1.5 sm:p-2 grid grid-cols-3 grid-rows-3 gap-1 sm:gap-1.5 transition-all duration-300';
+
+                for (let c = 0; c < 9; c++) {
+                    const smallBtn = document.createElement('button');
+                    smallBtn.id = `cell-${m}-${c}`;
+                    smallBtn.type = 'button';
+                    smallBtn.setAttribute('aria-label', `Квадрат ${m + 1}, клетка ${c + 1}`);
+                    smallBtn.className = 'rounded-lg bg-slate-800/70 hover:bg-slate-700/80 flex items-center justify-center transition-all duration-150 focus:outline-none';
+                    smallBtn.onclick = () => handleCellClick(m, c);
+                    macroCell.appendChild(smallBtn);
+                }
+
+                // Слой-оверлей для захваченного большого квадрата
+                const overlay = document.createElement('div');
+                overlay.id = `overlay-${m}`;
+                overlay.className = 'hidden absolute inset-0 rounded-xl backdrop-blur-[3px] flex items-center justify-center z-10 pointer-events-none macro-overlay-animate';
+                macroCell.appendChild(overlay);
+
+                macroBoardEl.appendChild(macroCell);
+            }
+            renderUI();
+        }
+
+        /**
+         * Обработка клика игрока по маленькой клетке
+         */
+        function handleCellClick(macroIdx, cellIdx) {
+            try {
+                if (state.gameOver || state.botThinking) return;
+                if (state.vsBot && state.currentPlayer === 'O') return;
+
+                if (!isValidMove(macroIdx, cellIdx)) return;
+
+                makeMove(macroIdx, cellIdx);
+
+                // Если включен режим против бота и игра не окончена — запускаем ход бота
+                if (!state.gameOver && state.vsBot && state.currentPlayer === 'O') {
+                    state.botThinking = true;
+                    renderUI();
+                    setTimeout(() => {
+                        executeBotMove();
+                        state.botThinking = false;
+                        renderUI();
+                    }, 480);
+                }
+            } catch (err) {
+                console.error("Ошибка при обработке хода:", err);
+            }
+        }
+
+        /**
+         * Проверка допустимости хода
+         */
+        function isValidMove(macroIdx, cellIdx) {
+            // Большой квадрат не должен быть уже завершен
+            if (state.macroWinners[macroIdx] !== null) return false;
+            // Клетка должна быть пустой
+            if (state.boards[macroIdx][cellIdx] !== null) return false;
+            // Если задан обязательный большой квадрат, ход возможен только в него
+            if (state.activeMacro !== null && state.activeMacro !== macroIdx) return false;
+
+            return true;
+        }
+
+        /**
+         * Выполнение хода и обновление состояния игры
+         */
+        function makeMove(macroIdx, cellIdx) {
+            const player = state.currentPlayer;
+            state.boards[macroIdx][cellIdx] = player;
+
+            // Проверяем, не выиграл ли игрок этот малый квадрат
+            const smallResult = checkWinner(state.boards[macroIdx]);
+            if (smallResult !== null) {
+                state.macroWinners[macroIdx] = smallResult;
+            }
+
+            // Проверяем глобальную победу на большом поле
+            const globalResult = checkWinner(state.macroWinners);
+            if (globalResult !== null) {
+                state.gameOver = true;
+                state.winner = globalResult;
+                if (globalResult === 'X' || globalResult === 'O') {
+                    state.scores[globalResult]++;
+                }
+                renderUI();
+                return;
+            }
+
+            // Определяем, куда отправляется следующий игрок:
+            // индекс нажатой малой клетки (cellIdx) становится индексом большого квадрата
+            if (state.macroWinners[cellIdx] === null) {
+                state.activeMacro = cellIdx;
+            } else {
+                // Если целевой квадрат уже выигран или заполнен — свободный ход!
+                state.activeMacro = null;
+            }
+
+            // Передача хода
+            state.currentPlayer = player === 'X' ? 'O' : 'X';
+            renderUI();
+        }
+
+        /**
+         * Умный бот для одиночной игры (оценивает захват малых квадратов и безопасность отправки)
+         */
+        function executeBotMove() {
+            if (state.gameOver) return;
+
+            const availableMoves = [];
+            for (let m = 0; m < 9; m++) {
+                for (let c = 0; c < 9; c++) {
+                    if (isValidMove(m, c)) {
+                        availableMoves.push({ m, c });
+                    }
+                }
+            }
+
+            if (availableMoves.length === 0) return;
+
+            let bestScore = -Infinity;
+            let bestMoves = [];
+
+            for (const move of availableMoves) {
+                let score = 0;
+                const boardCopy = [...state.boards[move.m]];
+                boardCopy[move.c] = 'O';
+
+                // 1. Может ли бот этим ходом забрать малый квадрат?
+                if (checkWinner(boardCopy) === 'O') {
+                    score += 100;
+                    // А если это ещё и принесёт победу в игре?
+                    const macroCopy = [...state.macroWinners];
+                    macroCopy[move.m] = 'O';
+                    if (checkWinner(macroCopy) === 'O') {
+                        score += 10000;
+                    }
+                }
+
+                // 2. Блокирует ли бот победу игрока X в этом малом квадрате?
+                const blockCopy = [...state.boards[move.m]];
+                blockCopy[move.c] = 'X';
+                if (checkWinner(blockCopy) === 'X') {
+                    score += 65;
+                }
+
+                // 3. Предпочитаем центр и углы внутри малого квадрата
+                if (move.c === 4) score += 12;
+                else if ([0, 2, 6, 8].includes(move.c)) score += 6;
+
+                // 4. Не отправляем игрока X в уже закрытый квадрат (чтобы не давать свободный ход)
+                const nextMacroStatus = (move.m === move.c && checkWinner(boardCopy) !== null)
+                    ? 'CLOSED'
+                    : state.macroWinners[move.c];
+
+                if (nextMacroStatus !== null) {
+                    score -= 45;
+                } else {
+                    // 5. Проверяем, не сможет ли игрок X следующим ходом легко забрать квадрат move.c
+                    const targetBoard = state.boards[move.c];
+                    let xCanWinTarget = false;
+                    for (let k = 0; k < 9; k++) {
+                        if (targetBoard[k] === null) {
+                            const testTarget = [...targetBoard];
+                            testTarget[k] = 'X';
+                            if (checkWinner(testTarget) === 'X') {
+                                xCanWinTarget = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (xCanWinTarget) score -= 55;
+                }
+
+                // Небольшой элемент случайности для разнообразия партий
+                score += Math.random() * 5;
+
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestMoves = [move];
+                } else if (Math.abs(score - bestScore) < 0.01) {
+                    bestMoves.push(move);
+                }
+            }
+
+            const chosen = bestMoves[Math.floor(Math.random() * bestMoves.length)];
+            makeMove(chosen.m, chosen.c);
+        }
+
+        /**
+         * Полное обновление интерфейса на основе текущего state
+         */
+        function renderUI() {
+            const isX = state.currentPlayer === 'X';
+
+            // Обновляем счетчики
+            document.getElementById('score-x').textContent = state.scores.X;
+            document.getElementById('score-o').textContent = state.scores.O;
+
+            // Подсветка карточки активного игрока
+            const cardX = document.getElementById('card-x');
+            const cardO = document.getElementById('card-o');
+            if (isX) {
+                cardX.className = 'flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/60 shadow-lg shadow-sky-500/10 transition-all duration-300';
+                cardO.className = 'flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-800/40 border border-transparent opacity-55 transition-all duration-300';
+            } else {
+                cardO.className = 'flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-rose-500/20 border border-rose-400/60 shadow-lg shadow-rose-500/10 transition-all duration-300';
+                cardX.className = 'flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-800/40 border border-transparent opacity-55 transition-all duration-300';
+            }
+
+            // Текст статуса хода
+            const turnInd = document.getElementById('turn-indicator');
+            const moveHint = document.getElementById('move-hint');
+
+            if (!state.gameOver) {
+                if (state.botThinking) {
+                    turnInd.textContent = 'Бот думает...';
+                    turnInd.className = 'text-sm sm:text-base font-bold text-rose-400 animate-pulse';
+                } else if (isX) {
+                    turnInd.textContent = 'Ход крестиков (✕)';
+                    turnInd.className = 'text-sm sm:text-base font-bold text-sky-400';
+                } else {
+                    turnInd.textContent = state.vsBot ? 'Ход бота (◯)' : 'Ход ноликов (◯)';
+                    turnInd.className = 'text-sm sm:text-base font-bold text-rose-400';
+                }
+
+                if (state.activeMacro === null) {
+                    moveHint.textContent = 'Свободный ход: любой открытый квадрат';
+                    moveHint.className = 'text-[11px] sm:text-xs text-amber-300 font-medium mt-0.5 truncate';
+                } else {
+                    moveHint.textContent = `Цель: ${SECTOR_NAMES[state.activeMacro]} квадрат`;
+                    moveHint.className = 'text-[11px] sm:text-xs text-slate-300 mt-0.5 truncate';
+                }
+            }
+
+            // Обновление всех 9 больших и 81 малых клеток
+            for (let m = 0; m < 9; m++) {
+                const macroEl = document.getElementById(`macro-${m}`);
+                const overlayEl = document.getElementById(`overlay-${m}`);
+                const macroWinner = state.macroWinners[m];
+
+                // Определяем, активен ли данный большой квадрат для текущего хода
+                const isMacroPlayable = !state.gameOver && macroWinner === null && (state.activeMacro === null || state.activeMacro === m);
+
+                // Стилизация рамки большого квадрата
+                macroEl.classList.remove('macro-active-x', 'macro-active-o', 'opacity-50');
+                if (isMacroPlayable) {
+                    macroEl.classList.add(isX ? 'macro-active-x' : 'macro-active-o');
+                } else if (macroWinner === null && !state.gameOver) {
+                    macroEl.classList.add('opacity-50');
+                }
+
+                // Отрисовка оверлея, если большой квадрат захвачен
+                if (macroWinner !== null) {
+                    overlayEl.classList.remove('hidden');
+                    if (macroWinner === 'X') {
+                        overlayEl.className = 'absolute inset-0 rounded-xl bg-sky-950/75 backdrop-blur-[2px] border border-sky-400/50 flex items-center justify-center z-10 pointer-events-none macro-overlay-animate';
+                        overlayEl.innerHTML = SVG_X_LARGE;
+                    } else if (macroWinner === 'O') {
+                        overlayEl.className = 'absolute inset-0 rounded-xl bg-rose-950/75 backdrop-blur-[2px] border border-rose-400/50 flex items-center justify-center z-10 pointer-events-none macro-overlay-animate';
+                        overlayEl.innerHTML = SVG_O_LARGE;
+                    } else {
+                        overlayEl.className = 'absolute inset-0 rounded-xl bg-slate-900/80 backdrop-blur-[2px] border border-slate-600/50 flex items-center justify-center z-10 pointer-events-none macro-overlay-animate';
+                        overlayEl.innerHTML = '<span class="text-slate-400 font-extrabold text-xl tracking-widest">НИЧЬЯ</span>';
+                    }
+                } else {
+                    overlayEl.classList.add('hidden');
+                    overlayEl.innerHTML = '';
+                }
+
+                // Отрисовка малых клеток
+                for (let c = 0; c < 9; c++) {
+                    const cellEl = document.getElementById(`cell-${m}-${c}`);
+                    const val = state.boards[m][c];
+
+                    // Обновляем содержимое только если изменилось (чтобы не перезапускать CSS-анимацию)
+                    const currentVal = cellEl.getAttribute('data-val');
+                    if (currentVal !== String(val)) {
+                        cellEl.setAttribute('data-val', String(val));
+                        if (val === 'X') cellEl.innerHTML = SVG_X_SMALL;
+                        else if (val === 'O') cellEl.innerHTML = SVG_O_SMALL;
+                        else cellEl.innerHTML = '';
+                    }
+
+                    // Интерактивность и hover-подсветка доступных клеток
+                    if (isMacroPlayable && val === null && !state.botThinking) {
+                        cellEl.disabled = false;
+                        cellEl.className = `rounded-lg bg-slate-800/85 cursor-pointer flex items-center justify-center transition-all duration-150 ${
+                            isX ? 'hover:bg-sky-500/25 hover:ring-1 hover:ring-sky-400/60' : 'hover:bg-rose-500/25 hover:ring-1 hover:ring-rose-400/60'
+                        }`;
+                    } else {
+                        cellEl.disabled = true;
+                        cellEl.className = 'rounded-lg bg-slate-800/50 cursor-default flex items-center justify-center transition-all duration-150';
+                    }
+                }
+            }
+
+            // Баннер окончания игры
+            const banner = document.getElementById('game-over-banner');
+            if (state.gameOver) {
+                banner.classList.remove('hidden');
+                const badge = document.getElementById('winner-badge');
+                const title = document.getElementById('winner-title');
+                const subtitle = document.getElementById('winner-subtitle');
+
+                if (state.winner === 'X') {
+                    badge.innerHTML = '<span class="text-sky-400 glow-x">✕</span>';
+                    title.textContent = 'Победа крестиков!';
+                    title.className = 'text-2xl sm:text-3xl font-extrabold text-sky-400 mb-2';
+                    subtitle.textContent = 'Отличная стратегия! Три больших квадрата выстроены в линию.';
+                } else if (state.winner === 'O') {
+                    badge.innerHTML = '<span class="text-rose-500 glow-o">◯</span>';
+                    title.textContent = state.vsBot ? 'Победил бот!' : 'Победа ноликов!';
+                    title.className = 'text-2xl sm:text-3xl font-extrabold text-rose-400 mb-2';
+                    subtitle.textContent = state.vsBot
+                        ? 'Искусственный интеллект переиграл вас на большом поле.'
+                        : 'Блестящая победа! Линия из трёх больших квадратов собрана.';
+                } else {
+                    badge.innerHTML = '<span class="text-slate-300 text-3xl">🤝</span>';
+                    title.textContent = 'Боевая ничья!';
+                    title.className = 'text-2xl sm:text-3xl font-extrabold text-white mb-2';
+                    subtitle.textContent = 'Никому не удалось собрать три больших квадрата в ряд.';
+                }
+            } else {
+                banner.classList.add('hidden');
+            }
+        }
+
+        /**
+         * Переключение режима игры (2 игрока / против бота)
+         */
+        function toggleGameMode() {
+            state.vsBot = !state.vsBot;
+            document.getElementById('mode-icon').textContent = state.vsBot ? '🤖' : '👥';
+            document.getElementById('mode-text').textContent = state.vsBot ? 'Против бота' : '2 Игрока';
+            document.getElementById('label-o').textContent = state.vsBot ? 'Бот' : 'Игрок 2';
+            state.scores = { X: 0, O: 0 };
+            resetGame();
+        }
+
+        /**
+         * Сброс текущей партии
+         */
+        function resetGame() {
+            state.boards = Array(9).fill(null).map(() => Array(9).fill(null));
+            state.macroWinners = Array(9).fill(null);
+            state.currentPlayer = 'X';
+            state.activeMacro = null;
+            state.gameOver = false;
+            state.winner = null;
+            state.botThinking = false;
+            renderUI();
+        }
+
+        /**
+         * Открытие/закрытие модального окна с правилами
+         */
+        function toggleRulesModal(show) {
+            const modal = document.getElementById('rules-modal');
+            if (show) {
+                modal.classList.remove('hidden');
+            } else {
+                modal.classList.add('hidden');
+            }
+        }
+
+        // Инициализация игры после загрузки страницы
+        window.onload = function () {
+            initBoardDOM();
+        };
+    </script>
+</body>
+</html>
